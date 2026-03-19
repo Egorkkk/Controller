@@ -1,0 +1,836 @@
+<!-- (c) 2024 Dylan Speiser -->
+
+<!DOCTYPE html>
+<html>
+    <head>
+        <!-- Page title and metadata -->
+        <title>Motocam</title>
+        <meta charset="UTF-8">
+        <meta name="description" content="JS-based web interface for controlling Blackmagic Design cameras via the official REST API">
+        <meta name="author" content="Robocam">
+
+        <!-- Linking the stylesheet -->
+        <link rel="stylesheet" href="style.css">
+        <link rel="stylesheet" href="wheel-control.css">
+    </head>
+    <body onload="bodyOnLoad()">
+        <!-- JavaScript Linking -->
+        <!--<script src="BMDevice.js"></script>-->
+        <script src="web-ui.js"></script>
+        <script src="camera.js"></script>
+        <script src="motor-control-sync.js"></script>
+        <script src="debounced-servo-control.js"></script>
+        <script src="load-motor-state.js"></script>
+        <script src="web-position.js"></script>
+        <script src="wheel-control.js"></script>
+        <!--<script>document.getElementById("defaultOpen").click();</script>-->
+        <!------ Page Content ------>
+
+        <div class="flexContainerH" id="tabSelectContainer">
+          <button class="tabLinks" onclick="openTab(event, 'CAMERAS')">CAMERAS</button>
+            <button class="tabLinks" onclick="openTab(event, 'OLD_CAMERAS')">OLD_CAMERAS</button>
+            <button class="tabLinks" onclick="openTab(event, 'POSITION')">POSITION</button>
+            <button class="tabLinks" onclick="openTab(event, 'SETTINGS')">SETTINGS</button>
+        </div>
+
+
+<div id="CAMERAS" class="tabcontent">        
+  <div>
+    <label>
+      <input type="checkbox" id="controlAllCheckbox" onchange="toggleControlMode()"> Управлять всеми камерами
+    </label>
+  </div>
+  
+  <div>
+    <label>
+      <input type="checkbox" id="fourthCameraCheckbox" onchange="toggleFourthCamera(this.checked)">
+      Подключить четвёртую камеру
+    </label>
+  </div>
+  
+  <hr>
+  
+  <div id="cameraControlsContainer">
+    <!-- Здесь динамически появятся блоки управления камерами -->
+  </div>
+</div>
+
+
+
+
+<div id="OLD_CAMERAS" class="tabcontent">
+        <!-- Camera Select Bar -->
+
+        <div class="flexContainerH" id="cameraSelectContainer">
+          <label>
+            <input type="checkbox" id="controlAllCheckbox" onchange="toggleControlMode()"> Управлять всеми камерами
+          </label>
+            <span class="cameraSwitchLabel selectedCam"><a href="#" onclick="switchCamera(0)">LEFT</a></span>
+            <span class="camSelectSeparator">|</span>
+            <span class="cameraSwitchLabel"><a href="#" onclick="switchCamera(1)">REAR</a></span>
+            <span class="camSelectSeparator">|</span>
+            <span class="cameraSwitchLabel"><a href="#" onclick="switchCamera(2)">RIGHT</a></span>
+            <span class="camSelectSeparator">|</span>
+            <span class="cameraSwitchLabel"><a href="#" onclick="switchCamera(3)">FRONT</a></span>
+        </div>
+
+        <div class="flexContainerH" id="cameraControlExpandedHeadContainer">
+            <h2 id="cameraName">CAMERA NAME</h2>
+            <!--
+            <div id="formatDisplay">
+                <span id="formatCodec">CODEC</span>
+                <span id="formatResolution">RESOLUTION</span>
+                <span id="formatFPS">FPS</span>
+            </div>
+            -->
+            <div id="transportControls">
+                <!-- These will be sticky buttons for loop, single clip, record -->
+
+                <button class="circleButton" onclick="loopHandler('Loop')" title="Loop" id="loopButton">&#8635</button>
+                <button class="circleButton" onclick="loopHandler('Single Clip')" title="Single Clip" id="singleClipButton">S</button>
+                <button class="circleButton" onclick="cameras[ci].seek(false)" title="Back">&#9204</button>
+                <button class="circleButton" onclick="cameras[ci].seek(true)" title="Forward">&#9205</button>
+                <button class="circleButton" onclick="cameras[ci].play()" title="Play">&#9654</button>
+
+                <button class="circleButton" onclick="cameras[ci].toggleRecord()" title="Record" style="color: red;">&#9210</button>
+                <button class="circleButton" onclick="cameras[ci].stop()" title="Stop">&#9209</button>
+                <input type="checkbox" id="simRecord"/>
+                <span id="simRecordSpan">All Cameras</span>
+            </div>
+            <h2 id="timecodeLabel">TIMECODE</h2>
+        </div>        
+
+        <!-- Camera Controls Box -->
+    <div class="flexContainerH" id="allCamerasContainer">
+        <div class="flexContainerV" id="cameraControlsContainer">
+                <div class="flexContainerH" id="cameraControlHeadContainer">
+                    <h2 id="cameraNumberLabel">LEFT</h2>
+                <div id="formatDisplay">
+                    <span id="formatCodec">CODEC</span>
+                    <span id="formatResolution">RESOLUTION</span>
+                    <span id="formatFPS">FPS</span>
+                </div>                    
+                </div>
+                    <div class="flexContainerH" id="cameraControlExpandedBodyContainer">
+                        <input type="text" placeholder=" IP " id="hostnameInputLEFT" onclick="hostnameInputHandler(0, 'hostnameInputLEFT')" onkeydown="hostnameInputHandler(0, 'hostnameInputLEFT')">
+                        <button onclick="initCamera(0, 'hostnameInputLEFT')" id="buttonLEFT">Connect</button>
+                        <span id="connectionErrorSpan"></span>
+                    </div>
+                <div class="flexContainerH" id="cameraControlExposureContainer">
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">ISO</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <span id="isoSpan">000</span>
+                        </div>
+                    </div>
+                    
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">GAIN</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseGain(0)" id="GAL">&#9664</a>
+                            <span id="gainSpan" contenteditable="plaintext-only" onkeydown="GainInputHandler(0)" onmousedown="GainInputHandler(0)">+0db</span>
+                            <a class="expAdjArr" href="#" onclick="increaseGain(0)" id="GAR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">SHUTTER</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseShutter(0)" id="SHL">&#9664</a>
+                            <span id="shutterSpan" contenteditable="plaintext-only" onkeydown="handleShutterInput(0)" onmousedown="handleShutterInput(0)">1/50</span>
+                            <a class="expAdjArr" href="#" onclick="increaseShutter(0)" id="SHR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">BALANCE</span>
+                        <div class="ccExposureSettingValueContainer" id="WBValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalance(0)" id="WBL">&#9664</a>
+                            <span id="whiteBalanceSpan" contenteditable="plaintext-only" onkeydown="WBInputHandler(0)" onmousedown="WBInputHandler(0)">5600K</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalance(0)" id="WBR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <button id="AWBButton" class="circleButton" title="Make the camera do an Auto Whitebalance" onclick="cameras[0].doAutoWhitebalance()">AW</button>
+                    </div>
+                </div>
+
+                <div class="flexContainerH" id="cameraControlLensContainer">
+                    <div class="lensSliderContainer">
+                        <span>FOCUS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="focusRange" oninput="cameras[0].PUTdata('/lens/focus', {normalised: parseFloat(this.value)})">
+                        <button id="AFButton" class="circleButton" onclick="cameras[0].doAutoFocus()">AF</button>
+                    </div>
+                    <div class="lensSliderContainer">
+                        <span>IRIS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="irisRange" oninput="cameras[0].PUTdata('/lens/iris', {normalised: parseFloat(this.value)})">
+                        <span id="apertureStopsLabel">X.X</span>
+                    </div>
+                </div>
+        </div>
+
+
+        <div class="flexContainerV" id="cameraControlsContainer">
+                <div class="flexContainerH" id="cameraControlHeadContainer">
+                    <h2 id="cameraNumberLabel">REAR</h2>
+                </div>
+            <div class="flexContainerH" id="cameraControlExpandedBodyContainer">
+                <input type="text" placeholder=" IP " id="hostnameInput" onclick="hostnameInputHandler()" onkeydown="tHandler()">
+                <button onclick="initCamera()">Connect</button>
+                <span id="connectionErrorSpan"></span>
+            </div>
+
+                
+
+                <div class="flexContainerH" id="cameraControlExposureContainer">
+     
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">GAIN</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseGain()" id="GAL">&#9664</a>
+                            <span id="gainSpan" contenteditable="plaintext-only" onkeydown="GainInputHandler()" onmousedown="GainInputHandler()">+0db</span>
+                            <a class="expAdjArr" href="#" onclick="increaseGain()" id="GAR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">SHUTTER</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseShutter()" id="SHL">&#9664</a>
+                            <span id="shutterSpan" contenteditable="plaintext-only" onkeydown="handleShutterInput()" onmousedown="handleShutterInput()">1/50</span>
+                            <a class="expAdjArr" href="#" onclick="increaseShutter()" id="SHR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel" onclick="swapWBMode()" title="Click here to swap between WB and Tint" id="WBLabel">BALANCE</span>
+                        <div class="ccExposureSettingValueContainer" id="WBValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalance()" id="WBL">&#9664</a>
+                            <span id="whiteBalanceSpan" contenteditable="plaintext-only" onkeydown="WBInputHandler()" onmousedown="WBInputHandler()">5600K</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalance()" id="WBR">&#9654</a>
+                        </div>
+                        <div class="ccExposureSettingValueContainer dNone" id="WBTintValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalanceTint()" id="WBTL">&#9664</a>
+                            <span id="whiteBalanceTintSpan" contenteditable="plaintext-only" onkeydown="WBTInputHandler()" onmousedown="WBTInputHandler()">0</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalanceTint()" id="WBLR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <button id="AWBButton" class="circleButton" title="Make the camera do an Auto Whitebalance" onclick="cameras[ci].doAutoWhitebalance()">AW</button>
+                    </div>
+                </div>
+
+                <div class="flexContainerH" id="cameraControlLensContainer">
+                    <div class="lensSliderContainer">
+                        <span>FOCUS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="focusRange" oninput="cameras[ci].PUTdata('/lens/focus', {normalised: parseFloat(this.value)})">
+                        <button id="AFButton" class="circleButton" onclick="cameras[ci].doAutoFocus()">AF</button>
+                    </div>
+                    <div class="lensSliderContainer">
+                        <span>IRIS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="irisRange" oninput="cameras[ci].PUTdata('/lens/iris', {normalised: parseFloat(this.value)})">
+                        <span id="apertureStopsLabel">X.X</span>
+                    </div>
+                </div>
+        </div>			
+
+
+        <div class="flexContainerV" id="cameraControlsContainer">
+                <div class="flexContainerH" id="cameraControlHeadContainer">
+                    <h2 id="cameraNumberLabel">RIGHT</h2>
+                </div>
+           <div class="flexContainerH" id="cameraControlExpandedBodyContainer">
+                <input type="text" placeholder=" IP " id="hostnameInput" onclick="hostnameInputHandler()" onkeydown="tHandler()">
+                <button onclick="initCamera()">Connect</button>
+                <span id="connectionErrorSpan"></span>
+            </div>
+
+                
+
+                <div class="flexContainerH" id="cameraControlExposureContainer">
+     
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">GAIN</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseGain()" id="GAL">&#9664</a>
+                            <span id="gainSpan" contenteditable="plaintext-only" onkeydown="GainInputHandler()" onmousedown="GainInputHandler()">+0db</span>
+                            <a class="expAdjArr" href="#" onclick="increaseGain()" id="GAR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">SHUTTER</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseShutter()" id="SHL">&#9664</a>
+                            <span id="shutterSpan" contenteditable="plaintext-only" onkeydown="handleShutterInput()" onmousedown="handleShutterInput()">1/50</span>
+                            <a class="expAdjArr" href="#" onclick="increaseShutter()" id="SHR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel" onclick="swapWBMode()" title="Click here to swap between WB and Tint" id="WBLabel">BALANCE</span>
+                        <div class="ccExposureSettingValueContainer" id="WBValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalance()" id="WBL">&#9664</a>
+                            <span id="whiteBalanceSpan" contenteditable="plaintext-only" onkeydown="WBInputHandler()" onmousedown="WBInputHandler()">5600K</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalance()" id="WBR">&#9654</a>
+                        </div>
+                        <div class="ccExposureSettingValueContainer dNone" id="WBTintValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalanceTint()" id="WBTL">&#9664</a>
+                            <span id="whiteBalanceTintSpan" contenteditable="plaintext-only" onkeydown="WBTInputHandler()" onmousedown="WBTInputHandler()">0</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalanceTint()" id="WBLR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <button id="AWBButton" class="circleButton" title="Make the camera do an Auto Whitebalance" onclick="cameras[ci].doAutoWhitebalance()">AW</button>
+                    </div>
+                </div>
+
+                <div class="flexContainerH" id="cameraControlLensContainer">
+                    <div class="lensSliderContainer">
+                        <span>FOCUS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="focusRange" oninput="cameras[ci].PUTdata('/lens/focus', {normalised: parseFloat(this.value)})">
+                        <button id="AFButton" class="circleButton" onclick="cameras[ci].doAutoFocus()">AF</button>
+                    </div>
+                    <div class="lensSliderContainer">
+                        <span>IRIS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="irisRange" oninput="cameras[ci].PUTdata('/lens/iris', {normalised: parseFloat(this.value)})">
+                        <span id="apertureStopsLabel">X.X</span>
+                    </div>
+                </div>
+        </div>  	
+
+
+        <div class="flexContainerV" id="cameraControlsContainer">
+                <div class="flexContainerH" id="cameraControlHeadContainer">
+                    <h2 id="cameraNumberLabel">FRONT</h2>
+                </div>
+            <div class="flexContainerH" id="cameraControlExpandedBodyContainer">
+                <input type="text" placeholder=" IP " id="hostnameInput" onclick="hostnameInputHandler()" onkeydown="tHandler()">
+                <button onclick="initCamera()">Connect</button>
+                <span id="connectionErrorSpan"></span>
+            </div>
+
+                
+
+            <div class="flexContainerH" id="cameraControlExposureContainer">
+     
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">GAIN</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseGain()" id="GAL">&#9664</a>
+                            <span id="gainSpan" contenteditable="plaintext-only" onkeydown="GainInputHandler()" onmousedown="GainInputHandler()">+0db</span>
+                            <a class="expAdjArr" href="#" onclick="increaseGain()" id="GAR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel">SHUTTER</span>
+                        <div class="ccExposureSettingValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseShutter()" id="SHL">&#9664</a>
+                            <span id="shutterSpan" contenteditable="plaintext-only" onkeydown="handleShutterInput()" onmousedown="handleShutterInput()">1/50</span>
+                            <a class="expAdjArr" href="#" onclick="increaseShutter()" id="SHR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <span class="exposureControlLabel" onclick="swapWBMode()" title="Click here to swap between WB and Tint" id="WBLabel">BALANCE</span>
+                        <div class="ccExposureSettingValueContainer" id="WBValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalance()" id="WBL">&#9664</a>
+                            <span id="whiteBalanceSpan" contenteditable="plaintext-only" onkeydown="WBInputHandler()" onmousedown="WBInputHandler()">5600K</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalance()" id="WBR">&#9654</a>
+                        </div>
+                        <div class="ccExposureSettingValueContainer dNone" id="WBTintValueContainer">
+                            <a class="expAdjArr" href="#" onclick="decreaseWhiteBalanceTint()" id="WBTL">&#9664</a>
+                            <span id="whiteBalanceTintSpan" contenteditable="plaintext-only" onkeydown="WBTInputHandler()" onmousedown="WBTInputHandler()">0</span>
+                            <a class="expAdjArr" href="#" onclick="increaseWhiteBalanceTint()" id="WBLR">&#9654</a>
+                        </div>
+                    </div>
+                    <div class="ccExposureSettingContainer">
+                        <button id="AWBButton" class="circleButton" title="Make the camera do an Auto Whitebalance" onclick="cameras[ci].doAutoWhitebalance()">AW</button>
+                    </div>
+            </div>
+
+            <div class="flexContainerH" id="cameraControlLensContainer">
+                    <div class="lensSliderContainer">
+                        <span>FOCUS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="focusRange" oninput="cameras[ci].PUTdata('/lens/focus', {normalised: parseFloat(this.value)})">
+                        <button id="AFButton" class="circleButton" onclick="cameras[ci].doAutoFocus()">AF</button>
+                    </div>
+                    <div class="lensSliderContainer">
+                        <span>IRIS</span>
+                        <input type="range" orient="vertical" max="1" min="0" step="0.001" id="irisRange" oninput="cameras[ci].PUTdata('/lens/iris', {normalised: parseFloat(this.value)})">
+                        <span id="apertureStopsLabel">X.X</span>
+                    </div>
+            </div>
+        </div>  
+    </div>
+</div>
+
+<div id="POSITION" class="tabcontent">
+    <h2>Управление позициями камер</h2>
+    <div class="motor-controls">
+      <button id="enableMotorsButton" onclick="enableMotors()">Включить моторы</button>
+        <button onclick="disableMotors()">Отключить все моторы</button>
+    </div>
+
+    <div class="center-controls">
+        <button onclick="centerAllMotors()">Центровать все камеры</button>
+    </div>
+    <div class="wheel-layout">
+      <div class="camera-wheel-block">
+        <h3>Камера Лево</h3>
+        <div class="wheel" data-id="camL1"><div class="indicator"></div></div>
+        <div class="wheel" data-id="camL_YAW"><div class="indicator"></div></div>
+        <div class="angle-display" id="display-camL1">Pitch: 90°</div>
+        <div class="angle-display" id="display-camL_YAW">Yaw: 90°</div>
+        <button onclick="resetAngle('camL1')">Сброс Pitch</button>
+        <button onclick="resetAngle('camL_YAW')">Сброс Yaw</button>
+      </div>
+  
+      <div class="camera-wheel-block">
+        <h3>Камера Центр</h3>
+        <div class="wheel" data-id="camC1"><div class="indicator"></div></div>
+        <div class="wheel" data-id="camC_YAW"><div class="indicator"></div></div>
+        <div class="angle-display" id="display-camC1">Pitch: 90°</div>
+        <div class="angle-display" id="display-camC_YAW">Yaw: 90°</div>
+        <button onclick="resetAngle('camC1')">Сброс Pitch</button>
+        <button onclick="resetAngle('camC_YAW')">Сброс Yaw</button>
+      </div>
+  
+      <div class="camera-wheel-block">
+        <h3>Камера Право</h3>
+        <div class="wheel" data-id="camR1"><div class="indicator"></div></div>
+        <div class="wheel" data-id="camR_YAW"><div class="indicator"></div></div>
+        <div class="angle-display" id="display-camR1">Pitch: 90°</div>
+        <div class="angle-display" id="display-camR_YAW">Yaw: 90°</div>
+        <button onclick="resetAngle('camR1')">Сброс Pitch</button>
+        <button onclick="resetAngle('camR_YAW')">Сброс Yaw</button>
+      </div>
+    </div>   
+</div>
+
+<div id="SETTINGS" class="tabcontent">
+    <h2>Настройки камер</h2>
+    <div class="motor-controls">
+      <button id="enableMotorsButton" onclick="enableMotors()">Включить моторы</button>
+      <button onclick="disableMotors()">Отключить все моторы</button>
+    </div>
+    <div class="center-controls">
+      <button onclick="centerAllMotors()">Центровать все камеры</button>
+  </div>
+    <div class="camera-layout">
+      <!-- ===== Камера Лево ===== -->
+      <div class="camera-block" id="block-camL">
+        <h3>Камера Лево</h3>
+        <label>Тангаж камеры (групповой):</label>
+        <input type="range" min="0" max="180" value="90" oninput="groupPitch('camL', this.value)">
+        <br><br>
+  
+        <div class="motor" data-id="camL1">
+            <strong>Тангаж A</strong><br>
+          
+            Угол:
+            <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+            <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+          
+            Оффсет:
+            <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+            <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+          
+            Мин. угол:
+            <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+            <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+          
+            Макс. угол:
+            <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+            <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+          </div>
+  
+        <div class="motor" data-id="camL2">
+          <strong>Тангаж B</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+  
+        <div class="motor" data-id="camL_YAW">
+          <strong>Рыскание</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+      </div>
+  
+      <!-- ===== Камера Центр ===== -->
+      <div class="camera-block" id="block-camC">
+        <h3>Камера Центр</h3>
+        <label>Тангаж камеры (групповой):</label>
+        <input type="range" min="0" max="180" value="90" oninput="groupPitch('camC', this.value)">
+        <br><br>
+  
+        <div class="motor" data-id="camC1">
+          <strong>Тангаж A</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+  
+        <div class="motor" data-id="camC2">
+          <strong>Тангаж B</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+  
+        <div class="motor" data-id="camC_YAW">
+          <strong>Рыскание</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+      </div>
+  
+      <!-- ===== Камера Право ===== -->
+      <div class="camera-block" id="block-camR">
+        <h3>Камера Право</h3>
+        <label>Тангаж камеры (групповой):</label>
+        <input type="range" min="0" max="180" value="90" oninput="groupPitch('camR', this.value)">
+        <br><br>
+  
+        <div class="motor" data-id="camR1">
+          <strong>Тангаж A</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+  
+        <div class="motor" data-id="camR2">
+          <strong>Тангаж B</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+  
+        <div class="motor" data-id="camR_YAW">
+          <strong>Рыскание</strong><br>
+          Угол:
+          <input type="range" min="0" max="180" value="90" oninput="syncAngle(this)">
+          <input type="number" min="0" max="180" value="90" onchange="syncAngleInput(this)"><br>
+        
+          Оффсет:
+          <input type="range" min="-30" max="30" value="0" oninput="syncOffset(this)">
+          <input type="number" min="-30" max="30" value="0" onchange="syncOffsetInput(this)"><br>
+        
+          Мин. угол:
+          <input type="range" min="0" max="180" value="75" oninput="syncMin(this)">
+          <input type="number" min="0" max="180" value="75" onchange="syncMinInput(this)"><br>
+        
+          Макс. угол:
+          <input type="range" min="0" max="180" value="105" oninput="syncMax(this)">
+          <input type="number" min="0" max="180" value="105" onchange="syncMaxInput(this)"><br>
+        </div>
+      </div>
+    </div>
+    <br>
+    <button onclick="saveAll()">Сохранить все настройки</button>
+    <button onclick="loadSettings()">Показать текущие настройки</button>
+  
+    <pre id="settingsOutput"></pre>
+<!--
+      <script>
+        function updateOutput(id) {
+          document.getElementById(id + 'Out').value = document.getElementById(id).value;
+        }
+      
+        function loadMotor() {
+          const id = document.getElementById('motorSelect').value;
+          fetch('/get?id=' + id)
+            .then(res => res.json())
+            .then(data => {
+              document.getElementById('angle').value = data.angle;
+              document.getElementById('angleOut').value = data.angle;
+              document.getElementById('min').value = data.min;
+              document.getElementById('max').value = data.max;
+              document.getElementById('offset').value = data.offset;
+            });
+        }
+      
+        function saveMotor(persist = false) {
+            const id = document.getElementById('motorSelect').value;
+            const params = new URLSearchParams({
+              id: id,
+              angle: document.getElementById('angle').value,
+              min: document.getElementById('min').value,
+              max: document.getElementById('max').value,
+              offset: document.getElementById('offset').value
+            });
+        
+            if (persist) {
+              params.append("save", "true"); // только если сохранение явно запрошено
+            }
+        
+            fetch('/set?' + params.toString())
+              .then(() => {
+                alert(persist ? 'Настройки сохранены!' : 'Параметры применены!');
+                loadMotor(); // обновим данные
+              });
+        }
+
+        function enableMotors() {
+            fetch('/enable')
+            .then(() => alert('Моторы активированы!'))
+            .catch(() => alert('Ошибка при активации моторов'));
+        }
+        function liveUpdateAngle(value) {
+            const id = document.getElementById('motorSelect').value;
+            const params = new URLSearchParams({
+                id: id,
+                angle: value
+            });
+
+            fetch('/set?' + params.toString())
+                .then(() => {
+                document.getElementById('angleValue').innerText = value + "°";
+            });
+        }
+        function updateAngle(slider) {
+            const motorId = slider.closest('.motor').dataset.id;
+            debounceSet(motorId, "angle", slider.value);
+        }
+
+        function updateOffset(slider) {
+            const motorId = slider.closest('.motor').dataset.id;
+            debounceSet(motorId, "offset", slider.value);
+        }
+
+        function groupPitch(cameraPrefix, value) {
+            debounceSet(`${cameraPrefix}1`, "angle", value);
+            debounceSet(`${cameraPrefix}2`, "angle", value);
+        }
+
+        function saveAll() {
+          const allMotors = document.querySelectorAll('.motor');
+          allMotors.forEach(m => {
+            const id = m.dataset.id;
+            const angle = m.querySelectorAll('input')[0].value;
+            const offset = m.querySelectorAll('input')[1].value;
+            fetch(`/set?id=${id}&angle=${angle}&offset=${offset}&save=true`);
+          });
+        }
+
+        function loadSettings() {
+          fetch('/debug')
+            .then(res => res.text())
+            .then(text => {
+              document.getElementById('settingsOutput').innerText = text;
+            });
+        }
+        const requestQueue = new Map();
+
+        function debounceSet(motorId, param, value, delay = 10) {
+          const key = `${motorId}-${param}`;
+          if (requestQueue.has(key)) {
+            clearTimeout(requestQueue.get(key));
+          }
+      
+          const timeout = setTimeout(() => {
+            fetch(`/set?id=${motorId}&${param}=${value}`);
+            requestQueue.delete(key);
+          }, delay);
+      
+          requestQueue.set(key, timeout);
+        }
+
+        function updateMin(slider) {
+            const motorId = slider.closest('.motor').dataset.id;
+            debounceSet(motorId, "min", slider.value);
+        }
+
+        function updateMax(slider) {
+            const motorId = slider.closest('.motor').dataset.id;
+            debounceSet(motorId, "max", slider.value);
+        }
+        function syncAngle(slider) {
+          const motorId = slider.closest('.motor').dataset.id;
+          const value = slider.value;
+          const numberInput = slider.nextElementSibling;
+          if (numberInput) numberInput.value = value;
+          debounceSet(motorId, "angle", value);
+        }
+
+        function syncAngleInput(numberInput) {
+          const slider = numberInput.previousElementSibling;
+          if (slider && slider.type === "range") {
+            slider.value = numberInput.value;
+            slider.dispatchEvent(new Event('input'));
+          }
+        }
+
+        function syncOffset(slider) {
+          const motorId = slider.closest('.motor').dataset.id;
+          const value = slider.value;
+          const numberInput = slider.nextElementSibling;
+          if (numberInput) numberInput.value = value;
+          debounceSet(motorId, "offset", value);
+        }
+
+        function syncOffsetInput(numberInput) {
+          const slider = numberInput.previousElementSibling;
+          if (slider && slider.type === "range") {
+            slider.value = numberInput.value;
+            slider.dispatchEvent(new Event('input'));
+          }
+        }
+
+        function syncMin(slider) {
+          const motorId = slider.closest('.motor').dataset.id;
+          const value = slider.value;
+          const numberInput = slider.nextElementSibling;
+          if (numberInput) numberInput.value = value;
+          debounceSet(motorId, "min", value);
+        }
+
+        function syncMinInput(numberInput) {
+          const slider = numberInput.previousElementSibling;
+          if (slider && slider.type === "range") {
+            slider.value = numberInput.value;
+            slider.dispatchEvent(new Event('input'));
+          }
+        }
+
+        function syncMax(slider) {
+          const motorId = slider.closest('.motor').dataset.id;
+          const value = slider.value;
+          const numberInput = slider.nextElementSibling;
+          if (numberInput) numberInput.value = value;
+          debounceSet(motorId, "max", value);
+        }
+
+        function syncMaxInput(numberInput) {
+          const slider = numberInput.previousElementSibling;
+          if (slider && slider.type === "range") {
+            slider.value = numberInput.value;
+            slider.dispatchEvent(new Event('input'));
+          }
+        }
+        function loadMotorState(motorId) {
+            fetch(`/get?id=${motorId}`)
+              .then(res => res.json())
+              .then(data => {
+                const block = document.querySelector(`.motor[data-id="${motorId}"]`);
+                if (!block) return;
+            
+                block.querySelector('input[type="range"][oninput*="syncAngle"]').value = data.angle;
+                block.querySelector('input[type="number"][onchange*="syncAngleInput"]').value = data.angle;
+            
+                block.querySelector('input[type="range"][oninput*="syncOffset"]').value = data.offset;
+                block.querySelector('input[type="number"][onchange*="syncOffsetInput"]').value = data.offset;
+            
+                block.querySelector('input[type="range"][oninput*="syncMin"]').value = data.min;
+                block.querySelector('input[type="number"][onchange*="syncMinInput"]').value = data.min;
+            
+                block.querySelector('input[type="range"][oninput*="syncMax"]').value = data.max;
+                block.querySelector('input[type="number"][onchange*="syncMaxInput"]').value = data.max;
+              });
+      }
+
+      function loadAllMotors() {
+          const motorIds = [
+            "camL1", "camL2", "camL_YAW",
+            "camC1", "camC2", "camC_YAW",
+            "camR1", "camR2", "camR_YAW"
+          ];
+
+          motorIds.forEach(loadMotorState);
+      }
+        window.onload = loadMotor;
+      </script>
+-->   
+
+</div>
+        <!-- Footer Div -->
+        <script>
+            window.addEventListener("DOMContentLoaded", () => {
+              loadAllMotors();
+              rebuildCameraBlocks();
+              initializeMotorDisplays();
+            });
+          </script>
+    </body>
+</html>
